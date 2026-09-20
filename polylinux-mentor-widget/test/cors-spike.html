@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Ollama CORS/PNA spike</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; line-height: 1.5; }
+  button { padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  pre { background: #111; color: #0f0; padding: 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+  .fail { color: #b00; font-weight: bold; }
+  .ok { color: #080; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>Ollama CORS / Private Network Access spike</h1>
+  <p>
+    This page is served over plain HTTP from a local static server (not <code>file://</code>),
+    which is the closest local approximation to how a real browser would treat a fetch
+    from a hosted page to <code>http://localhost:11434</code>. It cannot fully reproduce
+    the real production scenario (a remote <strong>https://</strong> origin reaching into
+    localhost) — for that, the definitive test is opening the actual deployed site with
+    the mentor widget installed. See the <code>curl</code>-based findings in the plan for
+    why the production origin case needed a separate manual check.
+  </p>
+  <p>Current page origin: <code id="origin"></code></p>
+  <label>Ollama URL: <input id="url" size="30" value="http://localhost:11434" /></label><br/><br/>
+  <button id="run">Run fetch test</button>
+  <h3>Result</h3>
+  <pre id="out">(not run yet)</pre>
+
+  <script>
+    document.getElementById("origin").textContent = window.location.origin;
+
+    document.getElementById("run").addEventListener("click", async function () {
+      var out = document.getElementById("out");
+      var url = document.getElementById("url").value.replace(/\/$/, "");
+      out.textContent = "Running…";
+      out.className = "";
+      try {
+        var res = await fetch(url + "/api/tags", { method: "GET" });
+        var text = await res.text();
+        out.className = "ok";
+        out.textContent =
+          "SUCCESS\nHTTP " + res.status + "\n\n" +
+          "This means fetch() from origin " + window.location.origin + " to " + url + " is NOT blocked " +
+          "by CORS or Private Network Access in this browser, for this origin.\n\n" +
+          "Response (truncated):\n" + text.slice(0, 400);
+      } catch (err) {
+        out.className = "fail";
+        out.textContent =
+          "FAILED\n" + (err && err.message ? err.message : String(err)) + "\n\n" +
+          "This is the failure mode students would hit. Likely causes:\n" +
+          "1. Ollama is not running.\n" +
+          "2. CORS: Ollama's OLLAMA_ORIGINS does not include this origin (" + window.location.origin + ").\n" +
+          "   Fix: export OLLAMA_ORIGINS=\"" + window.location.origin + "\" then restart Ollama.\n" +
+          "3. Private Network Access: the browser blocked a public-page-to-private-network request\n" +
+          "   before it even reached Ollama (check the browser console for a PNA-specific message —\n" +
+          "   this only applies when this test page itself is served from a non-private origin,\n" +
+          "   which a plain local http-server run typically is not, so this case mainly matters\n" +
+          "   when testing against the real deployed site).";
+      }
+    });
+  </script>
+</body>
+</html>

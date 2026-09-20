@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mentor widget — mock harness</title>
+<link href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" rel="stylesheet" />
+<link rel="stylesheet" href="../mentor-widget.css">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070b10; --panel: #0c121a; --panel-2: #121a25;
+    --line: #253447; --line-2: #33465f; --text: #eef6ff; --muted: #a9b6c8;
+    --accent: #2f8cff; --accent-2: #76b7ff; --good: #42d886;
+    --panel-radius: 8px; --shadow: 0 24px 90px rgba(0,0,0,0.45);
+  }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; padding: 20px; }
+  #controls { max-width: 700px; margin-bottom: 20px; }
+  textarea { width: 100%; height: 120px; background: #000; color: #0f0; font-family: monospace; padding: 8px; }
+  button { padding: 6px 12px; margin-top: 8px; cursor: pointer; }
+  h1 { font-size: 16px; }
+  .note { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Mentor widget mock harness (no real VM required)</h1>
+  <p class="note">
+    This page fakes <code>window.emulator</code> and <code>window.getPolyLinuxTerminal()</code>
+    exactly the way polylinux4's real <code>vm-init.js</code>/<code>terminal.js</code> expose them,
+    so the widget can be tested end-to-end — including a real call to your local Ollama —
+    without booting v86. Type simulated terminal lines below and click "Append to fake terminal".
+  </p>
+
+  <div id="controls">
+    <label>Simulated terminal output (one line per submit):</label>
+    <textarea id="fakeInput">root@lab:~# grep "error" logfile.txt
+3 matching lines found</textarea>
+    <br/>
+    <button id="appendBtn">Append to fake terminal</button>
+    <button id="clearBtn">Clear fake terminal</button>
+  </div>
+
+  <script>
+    // ---- Fake xterm-like terminal, matching the subset of the real
+    // xterm.js Buffer API that mentor-widget.js reads. ----
+    var fakeLines = [];
+
+    function makeFakeTerminal() {
+      return {
+        buffer: {
+          active: {
+            get length() { return fakeLines.length; },
+            getLine: function (i) {
+              var text = fakeLines[i];
+              return {
+                translateToString: function () { return text; }
+              };
+            }
+          }
+        }
+      };
+    }
+
+    var fakeTerm = makeFakeTerminal();
+    window.getPolyLinuxTerminal = function () { return fakeTerm; };
+
+    // ---- Fake v86 emulator: supports add_listener for
+    // 'serial0-output-byte' the same way the real v86 instance does. ----
+    var listeners = {};
+    window.emulator = {
+      add_listener: function (event, cb) {
+        listeners[event] = listeners[event] || [];
+        listeners[event].push(cb);
+      },
+      serial0_send: function () {}
+    };
+
+    function fireByte(byte) {
+      (listeners["serial0-output-byte"] || []).forEach(function (cb) { cb(byte); });
+    }
+
+    document.getElementById("appendBtn").addEventListener("click", function () {
+      var text = document.getElementById("fakeInput").value;
+      text.split("\n").forEach(function (line) {
+        fakeLines.push(line);
+        for (var i = 0; i < line.length; i++) fireByte(line.charCodeAt(i));
+        fireByte(10); // \n
+      });
+      console.log("[harness] fake terminal now has", fakeLines.length, "lines");
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", function () {
+      fakeLines = [];
+    });
+
+    // ---- Fake per-lab config, pointing at the sample markdown that
+    // mixes lab1-style and lab3-style conventions. ----
+    window.POLYLINUX_LAB_CONFIG = { md: "./sample-lab.md" };
+
+    // ---- Widget config: use a model actually pulled on this machine. ----
+    window.MENTOR_CONFIG = { ollamaUrl: "http://localhost:11434", model: "llama3.1" };
+  </script>
+
+  <!-- Same markdown libs the real lab-template.html loads. -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+
+  <script src="../mentor-widget.js" defer></script>
+</body>
+</html>
