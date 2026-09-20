@@ -534,6 +534,31 @@
       return node;
     }
 
+    /**
+     * Defensive fix applied to EVERY text/password input in this panel:
+     * some host pages embed terminal libraries (e.g. xterm.js) that
+     * reclaim focus for their own hidden helper textarea after ANY
+     * click on the page, even when the click target is a genuine,
+     * unrelated input field (confirmed via document.activeElement while
+     * testing against the real polylinux4 template, and confirmed it
+     * only manifests when a real xterm/v86 instance is actually running
+     * — the first version of this fix only covered the question
+     * textarea and missed the OpenRouter key field added afterward, so
+     * this is now a single shared helper applied to every input instead
+     * of a one-off). Re-asserting focus one frame later wins that race
+     * regardless of the exact host-page cause.
+     */
+    function protectFocus(inputEl) {
+      inputEl.addEventListener("mousedown", function (e) {
+        e.stopPropagation();
+      });
+      inputEl.addEventListener("click", function () {
+        requestAnimationFrame(function () {
+          if (document.activeElement !== inputEl) inputEl.focus();
+        });
+      });
+    }
+
     function appendTurn(label, text, cls) {
       var wrap = el("div", "mw-turn");
       var lbl = el("div", "mw-turn-label " + cls, { text: label });
@@ -660,6 +685,7 @@
         autocomplete: "off"
       });
       els.keyInput.value = loadStored("openrouterApiKey");
+      protectFocus(els.keyInput);
       els.keySaveBtn = el("button", "mw-btn", { type: "button", text: "Save" });
       els.keyRow.appendChild(els.keyInput);
       els.keyRow.appendChild(els.keySaveBtn);
@@ -711,22 +737,7 @@
         placeholder: "Ask a question about this lab…"
       });
       controls.appendChild(els.textarea);
-
-      // Defensive fix: some host pages embed terminal libraries (e.g.
-      // xterm.js) that reclaim focus for their own hidden helper
-      // textarea after ANY click on the page, even when the click
-      // target is a genuine, unrelated <textarea> like this one
-      // (confirmed via document.activeElement while testing against
-      // the real polylinux4 template). Re-asserting focus one frame
-      // later wins that race regardless of the exact host-page cause.
-      els.textarea.addEventListener("mousedown", function (e) {
-        e.stopPropagation();
-      });
-      els.textarea.addEventListener("click", function () {
-        requestAnimationFrame(function () {
-          if (document.activeElement !== els.textarea) els.textarea.focus();
-        });
-      });
+      protectFocus(els.textarea);
 
       var row = el("div", "mw-buttonrow");
       els.askBtn = el("button", "mw-btn mw-btn-primary", { type: "button", text: "Ask" });
