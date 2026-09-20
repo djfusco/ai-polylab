@@ -55,7 +55,7 @@
   bottom: 76px;
   z-index: 2147483000;
   width: min(380px, calc(100vw - 40px));
-  height: min(560px, calc(100vh - 120px));
+  height: min(640px, calc(100vh - 90px));
   display: none;
   flex-direction: column;
   overflow: hidden;
@@ -112,6 +112,12 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Prevents this scroll area's wheel/touch events from being
+     intercepted or chained to anything outside it — defensive,
+     same rationale as the input focus-protection fix elsewhere in
+     this file: host pages embedding terminal libraries have shown
+     unexpected global event capture in this environment. */
+  overscroll-behavior: contain;
   padding: 12px;
   display: flex;
   flex-direction: column;

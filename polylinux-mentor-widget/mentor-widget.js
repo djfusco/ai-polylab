@@ -642,6 +642,15 @@
       els.chat.appendChild(el("div", "mw-empty", { text: "Ask a question, request a hint, or evaluate your approach." }));
       els.panel.appendChild(els.chat);
 
+      // Defensive: stop wheel events from being intercepted/canceled by
+      // any capture-phase listener elsewhere on the host page before
+      // they reach this scroll area (same rationale as protectFocus
+      // above — host pages embedding terminal libraries have shown
+      // unexpected global event capture in this environment).
+      els.chat.addEventListener("wheel", function (e) {
+        e.stopPropagation();
+      }, { passive: true });
+
       var controls = el("div", "mw-controls");
 
       // ---- Provider picker (Local Ollama vs OpenRouter) ----
