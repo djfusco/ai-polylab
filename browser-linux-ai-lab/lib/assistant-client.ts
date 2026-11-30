@@ -4,6 +4,13 @@ import type {
   AssistantInteraction,
   AssistantMode,
 } from './v86-types';
+import { complete, loadSettings, type AiSettings } from './ai-provider';
+import {
+  SYSTEM_INSTRUCTIONS,
+  buildUserMessage,
+  parseAssistantResponse,
+} from './assistant-prompt';
+import { validateAssistantRequest, validateRequestSize } from './validation';
 
 // ---------------------------------------------------------------------------
 // In-memory interaction store (max 20 entries)
@@ -39,15 +46,52 @@ export function getTimeUntilNextRequest(): number {
 // Core API call
 // ---------------------------------------------------------------------------
 
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
 /**
- * Sends an {@link AssistantRequest} to the server-side `/api/assistant`
- * endpoint and returns the structured {@link AssistantResponse}.
+ * Validates an {@link AssistantRequest}, builds the prompt, and sends it
+ * straight from the browser to the student's chosen provider (local Ollama
+ * or OpenRouter with the student's own key).  No server route is involved.
+ *
+ * Never throws.  Does not apply the rate limit or record history — use
+ * {@link askAssistant} for that.
+ */
+export async function requestAssistant(
+  request: AssistantRequest,
+  settings: AiSettings = loadSettings(),
+  fetchImpl?: FetchLike,
+): Promise<AssistantResponse> {
+  try {
+    // Validate + trim first, then cap the size of what will actually be sent.
+    const validated = validateAssistantRequest(request);
+    validateRequestSize(JSON.stringify(validated)); // throws if too large
+    const userMessage = buildUserMessage(validated);
+
+    const result = await complete(SYSTEM_INSTRUCTIONS, userMessage, settings, fetchImpl);
+    if (!result.ok) {
+      return { message: result.message, confidence: 'low' };
+    }
+    return parseAssistantResponse(result.text);
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message
+        ? `Could not send the request: ${err.message}`
+        : 'An unexpected error occurred while contacting the assistant.';
+    return { message, confidence: 'low' };
+  }
+}
+
+/**
+ * Sends an {@link AssistantRequest} directly to the AI provider chosen in
+ * AI settings and returns the structured {@link AssistantResponse}.
  *
  * This function never throws; all errors are surfaced as an
  * `AssistantResponse` whose `message` field describes the problem.
  */
 export async function askAssistant(
   request: AssistantRequest,
+  settings: AiSettings = loadSettings(),
+  fetchImpl?: FetchLike,
 ): Promise<AssistantResponse> {
   const now = Date.now();
 
@@ -62,51 +106,7 @@ export async function askAssistant(
 
   lastRequestAt = now;
 
-  let response: AssistantResponse;
-
-  try {
-    const httpResponse = await fetch('/api/assistant', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-
-    if (!httpResponse.ok) {
-      // Try to parse a structured error body from the server
-      let errorMessage = `Request failed with status ${httpResponse.status}`;
-      try {
-        const errorBody = (await httpResponse.json()) as {
-          error?: string;
-          message?: string;
-        };
-        const detail = errorBody.error ?? errorBody.message;
-        if (detail && typeof detail === 'string') {
-          errorMessage = detail;
-        }
-      } catch {
-        // Body was not JSON — use the status-based message
-      }
-
-      response = {
-        message: errorMessage,
-        confidence: 'low',
-      };
-    } else {
-      const body = (await httpResponse.json()) as AssistantResponse;
-      response = body;
-    }
-  } catch (err) {
-    // Network error or JSON parse failure
-    const message =
-      err instanceof Error
-        ? `Network error: ${err.message}`
-        : 'An unexpected error occurred while contacting the assistant.';
-
-    response = {
-      message,
-      confidence: 'low',
-    };
-  }
+  const response = await requestAssistant(request, settings, fetchImpl);
 
   // Record the interaction
   const interaction: AssistantInteraction = {
