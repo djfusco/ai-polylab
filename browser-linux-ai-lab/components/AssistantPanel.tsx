@@ -1,6 +1,12 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useId, useRef, useState, useCallback } from 'react';
+import {
+  loadSettings,
+  saveSettings,
+  type AiProvider,
+  type AiSettings,
+} from '../lib/ai-provider';
 import type {
   HintLevel,
   AssistantInteraction,
@@ -238,6 +244,196 @@ function AssistantMessage({ response }: { response: AssistantResponse }) {
   );
 }
 
+// ─── AI settings ──────────────────────────────────────────────────────────────
+
+const PROVIDER_OPTIONS: { value: AiProvider; label: string }[] = [
+  { value: 'ollama', label: 'Ollama on my computer' },
+  { value: 'openrouter', label: 'OpenRouter with my key' },
+  { value: 'none', label: 'Off' },
+];
+
+const PROVIDER_SHORT: Record<AiProvider, string> = {
+  ollama: 'Ollama',
+  openrouter: 'OpenRouter',
+  none: 'Off',
+};
+
+function AiSettingsSection() {
+  const [settings, setSettings] = useState<AiSettings>(() => loadSettings());
+  const [expanded, setExpanded] = useState(() => loadSettings().provider === 'none');
+  const baseId = useId();
+  const ids = {
+    region: `${baseId}-region`,
+    provider: `${baseId}-provider`,
+    ollamaUrl: `${baseId}-ollama-url`,
+    ollamaModel: `${baseId}-ollama-model`,
+    openrouterModel: `${baseId}-openrouter-model`,
+    openrouterKey: `${baseId}-openrouter-key`,
+    keyNote: `${baseId}-key-note`,
+    privacy: `${baseId}-privacy`,
+  };
+
+  const update = useCallback((patch: Partial<AiSettings>) => {
+    setSettings(prev => {
+      const next = { ...prev, ...patch };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  return (
+    <div
+      style={{
+        border: '1px solid #313244',
+        borderRadius: '0.375rem',
+        backgroundColor: '#1e1e2e',
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded(e => !e)}
+        aria-expanded={expanded}
+        aria-controls={ids.region}
+        style={{
+          width: '100%',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: '0.35rem 0.6rem',
+          background: 'transparent',
+          border: 'none',
+          color: '#cdd6f4',
+          fontSize: '0.75rem',
+          fontWeight: '600',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <span>
+          AI settings{' '}
+          <span style={{ fontWeight: '400', color: settings.provider === 'none' ? '#f9e2af' : '#a6e3a1' }}>
+            ({PROVIDER_SHORT[settings.provider]})
+          </span>
+        </span>
+        <span aria-hidden="true" style={{ color: '#a6adc8' }}>{expanded ? '▾' : '▸'}</span>
+      </button>
+
+      {expanded && (
+        <div
+          id={ids.region}
+          role="group"
+          aria-label="AI settings"
+          style={{
+            padding: '0.4rem 0.6rem 0.6rem',
+            borderTop: '1px solid #313244',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.45rem',
+          }}
+        >
+          <div style={fieldStyle}>
+            <label htmlFor={ids.provider} style={labelStyle}>AI provider</label>
+            <select
+              id={ids.provider}
+              value={settings.provider}
+              onChange={e => update({ provider: e.target.value as AiProvider })}
+              aria-describedby={ids.privacy}
+              style={inputStyle}
+            >
+              {PROVIDER_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {settings.provider === 'ollama' && (
+            <>
+              <div style={fieldStyle}>
+                <label htmlFor={ids.ollamaUrl} style={labelStyle}>Ollama URL</label>
+                <input
+                  id={ids.ollamaUrl}
+                  type="url"
+                  value={settings.ollamaUrl}
+                  onChange={e => update({ ollamaUrl: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                  style={inputStyle}
+                />
+              </div>
+              <div style={fieldStyle}>
+                <label htmlFor={ids.ollamaModel} style={labelStyle}>Ollama model</label>
+                <input
+                  id={ids.ollamaModel}
+                  type="text"
+                  value={settings.ollamaModel}
+                  onChange={e => update({ ollamaModel: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                  required
+                  style={inputStyle}
+                />
+              </div>
+            </>
+          )}
+
+          {settings.provider === 'openrouter' && (
+            <>
+              <div style={fieldStyle}>
+                <label htmlFor={ids.openrouterModel} style={labelStyle}>OpenRouter model</label>
+                <input
+                  id={ids.openrouterModel}
+                  type="text"
+                  value={settings.openrouterModel}
+                  onChange={e => update({ openrouterModel: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                  required
+                  style={inputStyle}
+                />
+              </div>
+              <div style={fieldStyle}>
+                <label htmlFor={ids.openrouterKey} style={labelStyle}>OpenRouter API key</label>
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <input
+                    id={ids.openrouterKey}
+                    type="password"
+                    value={settings.openrouterKey}
+                    onChange={e => update({ openrouterKey: e.target.value })}
+                    aria-describedby={ids.keyNote}
+                    spellCheck={false}
+                    autoComplete="off"
+                    style={{ ...inputStyle, flex: 1, minWidth: 0 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update({ openrouterKey: '' })}
+                    disabled={!settings.openrouterKey}
+                    style={{ ...smBtnStyle, opacity: settings.openrouterKey ? 1 : 0.4 }}
+                  >
+                    Clear key
+                  </button>
+                </div>
+                <p id={ids.keyNote} style={noteStyle}>
+                  Stored only in this browser tab (sessionStorage) and sent only to openrouter.ai
+                </p>
+              </div>
+            </>
+          )}
+
+          <p id={ids.privacy} style={{ ...noteStyle, color: '#a6adc8' }}>
+            {settings.provider === 'ollama' &&
+              'Privacy: with Ollama, your commands and terminal output stay on your computer.'}
+            {settings.provider === 'openrouter' &&
+              'Privacy: with OpenRouter, the commands and terminal output you send go to OpenRouter and the model provider.'}
+            {settings.provider === 'none' &&
+              'AI help is off. Choose a provider above to turn it on.'}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function AssistantPanel({
@@ -443,6 +639,9 @@ export default function AssistantPanel({
           gap: '0.5rem',
         }}
       >
+        {/* AI provider settings */}
+        <AiSettingsSection />
+
         {/* Question input */}
         <textarea
           value={question}
@@ -612,4 +811,35 @@ const actionBtnStyle: React.CSSProperties = {
   cursor: 'pointer',
   whiteSpace: 'nowrap',
   fontWeight: '500',
+};
+
+const fieldStyle: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.2rem',
+};
+
+const labelStyle: React.CSSProperties = {
+  fontSize: '0.72rem',
+  color: '#a6adc8',
+  fontWeight: '600',
+};
+
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  boxSizing: 'border-box',
+  backgroundColor: '#181825',
+  border: '1px solid #45475a',
+  borderRadius: '0.25rem',
+  color: '#cdd6f4',
+  fontSize: '0.78rem',
+  padding: '0.3rem 0.5rem',
+  fontFamily: 'inherit',
+};
+
+const noteStyle: React.CSSProperties = {
+  margin: 0,
+  fontSize: '0.68rem',
+  color: '#7f849c',
+  lineHeight: 1.4,
 };
