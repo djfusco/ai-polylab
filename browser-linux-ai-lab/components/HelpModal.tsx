@@ -97,6 +97,25 @@ export default function HelpModal({ onClose }: HelpModalProps) {
           </Item>
         </Section>
 
+        <Section title="AI settings">
+          <p style={{ marginBottom: '0.5rem' }}>
+            AI help is off until you choose a provider. Open <strong>AI settings</strong> in the
+            assistant panel and pick one under <strong>AI provider</strong>:
+          </p>
+          <Item label="Ollama on my computer">
+            Uses Ollama running on your own computer. Your commands and terminal output stay
+            on your computer.
+          </Item>
+          <Item label="OpenRouter with my key">
+            Paste your own OpenRouter API key. The key is stored only in this browser tab
+            (sessionStorage) and sent only to openrouter.ai. The commands and terminal output
+            you send go to OpenRouter and the model provider.
+          </Item>
+          <Item label="Off">
+            No AI requests are made.
+          </Item>
+        </Section>
+
         <Section title="AI Assistant buttons">
           <Item label="Ask">
             Type a free-form question in the text box and press Ask (or Ctrl+Enter).

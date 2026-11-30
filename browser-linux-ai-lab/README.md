@@ -1,6 +1,6 @@
 # Browser Linux AI Lab
 
-A self-contained, disposable Linux environment that runs entirely inside the browser via WebAssembly, paired with an OpenAI-powered teaching assistant that gives contextual hints rather than answers.
+A self-contained, disposable Linux environment that runs entirely inside the browser via WebAssembly, paired with an AI teaching assistant that gives contextual hints rather than answers. The AI runs either on the student's own computer (Ollama) or through OpenRouter with a key the student supplies — there is no server-held AI key.
 
 ---
 
@@ -8,7 +8,7 @@ A self-contained, disposable Linux environment that runs entirely inside the bro
 
 **Browser-based Linux VM + AI teaching assistant.**
 
-The lab presents a real Buildroot-compiled Linux kernel booting inside the browser via the v86 x86 emulator (compiled to WebAssembly). Students interact through a full xterm.js terminal. As they work, an AI assistant (powered by the OpenAI Responses API) monitors their command history and terminal output and offers tiered hints — from gentle nudges to direct guidance — on demand.
+The lab presents a real Buildroot-compiled Linux kernel booting inside the browser via the v86 x86 emulator (compiled to WebAssembly). Students interact through a full xterm.js terminal. As they work, an AI assistant (the student's local Ollama, or OpenRouter with the student's own key) monitors their command history and terminal output and offers tiered hints — from gentle nudges to direct guidance — on demand.
 
 Key capabilities demonstrated:
 
@@ -16,7 +16,7 @@ Key capabilities demonstrated:
 - Intercepting xterm.js input to heuristically reconstruct shell commands (without a PTY)
 - Formative evaluation of student work through evidence analysis (not a grade)
 - Automatic hint detection when errors or repeated failed commands are detected
-- Keeping secrets (the OpenAI API key) entirely server-side while remaining deployable to Vercel's free tier
+- No server-held AI key: AI calls go from the browser straight to the student's chosen provider, so the site is fully static-hostable (e.g. Vercel's free tier)
 
 ---
 
@@ -32,8 +32,8 @@ Key capabilities demonstrated:
 │  │  ┌───────────────────┐  ┌─────────────────┐ │   │
 │  │  │  v86 WASM Engine  │  │  AI Assistant   │ │   │
 │  │  │  ┌─────────────┐  │  │  Panel          │ │   │
-│  │  │  │ Linux kernel│  │  │  (fetch →       │ │   │
-│  │  │  │ + Buildroot │  │  │  /api/assistant)│ │   │
+│  │  │  │ Linux kernel│  │  │  (fetch → your  │ │   │
+│  │  │  │ + Buildroot │  │  │  AI provider)   │ │   │
 │  │  │  │ rootfs      │  │  └────────┬────────┘ │   │
 │  │  │  └──────┬──────┘  │           │           │   │
 │  │  │  serial0│ I/O     │           │           │   │
@@ -48,22 +48,23 @@ Key capabilities demonstrated:
 │  │  (events, commands, transcript)              │   │
 │  └──────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────┘
-                        │ HTTPS POST
-          ┌─────────────▼──────────────┐
-          │   Vercel (or any host)     │
-          │                            │
-          │   /api/assistant           │
-          │   (Next.js Route Handler)  │
-          │   ↳ validateRequest()      │
-          │   ↳ OpenAI Responses API   │
-          │     (OPENAI_API_KEY kept   │
-          │      server-side only)     │
-          └────────────────────────────┘
+                        │ direct from the browser (student's choice)
+          ┌─────────────┴───────────────────────────────┐
+          ▼                                             ▼
+┌──────────────────────────┐        ┌──────────────────────────────────┐
+│ Ollama on the student's  │        │ OpenRouter (https://openrouter.ai)│
+│ computer                 │        │ with the student's own API key   │
+│ http://localhost:11434   │        │ (kept in sessionStorage only)    │
+└──────────────────────────┘        └──────────────────────────────────┘
 ```
+
+The host (Vercel or any static host) only serves the app and VM assets; it has no
+AI route and holds no AI key.
 
 Static VM assets (`bzImage`, `rootfs.cpio.gz`, `v86.wasm`, BIOS files) are served
 from `public/linux/v1/` as ordinary static files.  The browser fetches them once,
-boots Linux, and never contacts the server again until the user requests an AI hint.
+boots Linux, and never contacts the server again.  AI requests go from the browser
+directly to the provider the student picks in **AI settings**.
 
 ---
 
@@ -93,15 +94,15 @@ serial console.
 This project is structured as:
 
 - **Static assets** (`public/`) — served by Vercel's CDN at no extra cost
-- **One serverless function** (`app/api/assistant/route.ts`) — invoked only when the
-  user requests an AI hint; completes in under 5 seconds
+- **No serverless functions** — AI requests go from the browser directly to the
+  student's local Ollama or to OpenRouter with the student's own key
 
 The VM never touches the server after the initial asset download.  A single Vercel
 Hobby deployment handles hundreds of concurrent lab sessions because each session
 is completely independent and client-side.
 
-The only cost drivers are bandwidth (VM assets are ~15–25 MB per cold session) and
-OpenAI API calls (typically 2–5 per lab session).
+The only hosting cost driver is bandwidth (VM assets are ~15–25 MB per cold session).
+AI usage is paid for (or run locally) by each student.
 
 ---
 
@@ -125,18 +126,18 @@ OpenAI API calls (typically 2–5 per lab session).
 # 1. Install dependencies
 npm install
 
-# 2. Copy environment file and add your OpenAI key
-cp .env.example .env.local
-#  → edit .env.local and set OPENAI_API_KEY=sk-...
-
-# 3. Build the Linux VM assets (requires Docker, takes 20–40 min first time)
+# 2. Build the Linux VM assets (requires Docker, takes 20–40 min first time)
 npm run build:linux && npm run copy:linux
 
-# 4. Start the development server
-npm run dev
+# 3. Start the development server on port 3100
+npm run dev -- -p 3100
 ```
 
-Open http://localhost:3000.  The browser will download the VM assets and boot Linux.
+Open http://localhost:3100.  The browser will download the VM assets and boot Linux.
+No `.env.local` or API key is needed — see [AI help: Ollama or OpenRouter](#ai-help-ollama-or-openrouter).
+
+> Use port **3100** for local development: port 3000 is used by Open WebUI in the
+> companion lab.
 
 ---
 
@@ -197,12 +198,13 @@ root filesystem before packing.  The overlay provides:
 ## Running Locally
 
 ```bash
-# Development server with hot reload
-npm run dev
+# Development server with hot reload (port 3100; 3000 is used by Open WebUI
+# in the companion lab)
+npm run dev -- -p 3100
 
 # Production build + local preview
 npm run build
-npm run start
+npm run start -- -p 3100
 
 # Run tests
 npm test
@@ -211,7 +213,8 @@ npm test
 npm run test:watch
 ```
 
-The dev server starts on port 3000 by default.
+Next.js defaults to port 3000, but that port is used by Open WebUI in the companion
+lab, so always pass `-p 3100` locally.
 
 > **Performance note:** The Linux boot is noticeably faster in production builds
 > because Next.js omits React Strict Mode's double-mount behaviour, which would
@@ -219,30 +222,64 @@ The dev server starts on port 3000 by default.
 
 ---
 
-## OpenAI Configuration
+## AI help: Ollama or OpenRouter
 
-The AI assistant requires an OpenAI API key with access to the `gpt-4o-mini` model
-(or the model specified in `app/api/assistant/route.ts`).
+All AI use goes either to the **student's local Ollama** or to **OpenRouter with a
+key the student supplies**.  There is no server-held key and no OpenAI integration.
+AI help is **off** until the student picks a provider.
 
-```bash
-# .env.local (never commit this file)
-OPENAI_API_KEY=sk-proj-...
-```
+### Picking a provider in the panel
 
-The key is read **only** in the API route handler.  It is never bundled into the
-client-side JavaScript.  Next.js enforces this — any `NEXT_PUBLIC_` prefix would
-be required to expose a variable to the browser, and this key has no such prefix.
+In the AI Assistant panel, open **AI settings** and choose an **AI provider**:
 
-### Changing the model
+| Option | Fields | Where the data goes |
+|---|---|---|
+| **Ollama on my computer** | **Ollama URL** (default `http://localhost:11434`), **Ollama model** (default `qwen3-coder-next:q4_K_M`) | Stays on your computer |
+| **OpenRouter with my key** | **OpenRouter model** (default `anthropic/claude-haiku-5.5`), **OpenRouter API key** | The commands and terminal output you send go to OpenRouter and the model provider |
+| **Off** | — | Nothing is sent |
 
-Open `app/api/assistant/route.ts` and update the `model` constant:
+A model name is required; `openrouter/auto` is rejected so the model is always an
+explicit choice.
 
-```typescript
-const MODEL = 'gpt-4o-mini'; // change to 'gpt-4o', 'gpt-4-turbo', etc.
-```
+### Using Ollama
 
-Faster/cheaper models (`gpt-4o-mini`) work well for hint generation.
-Larger models (`gpt-4o`) produce more nuanced formative evaluations.
+1. Install and start the Ollama app, then pull the model:
+   `ollama pull qwen3-coder-next:q4_K_M`
+2. Allow the lab's origin to call Ollama from the browser.  On macOS:
+
+   ```bash
+   launchctl setenv OLLAMA_ORIGINS "http://localhost:3100"
+   ```
+
+   Use the exact origin shown in your address bar (for a deployed copy, e.g.
+   `https://your-lab.vercel.app`).  Then **quit and restart the Ollama app** —
+   it only reads `OLLAMA_ORIGINS` at start-up.
+3. **Chrome local network prompt:** the first time a site served from the internet
+   talks to `localhost`, Chrome may show a one-time prompt asking to let the site
+   access devices on your local network.  Click **Allow**.
+
+If the lab cannot reach Ollama, the assistant replies with these same steps.
+
+### Using OpenRouter
+
+1. Create a key at [openrouter.ai](https://openrouter.ai) and add credits if needed.
+2. Paste it into **OpenRouter API key** in AI settings.
+
+Key safety:
+
+- The key is **stored only in this browser tab (sessionStorage)** — it is cleared
+  when the tab closes and is never written to localStorage, cookies, or the server.
+- The key is **sent only to `https://openrouter.ai`**.  It never goes to the lab's
+  host.
+- Use **Clear key** in AI settings when finished on a shared computer.  Consider a
+  key with a low credit limit.
+- Never paste the key into the Linux terminal or the question box.
+
+### Code map
+
+- `lib/ai-provider.ts` — settings (sessionStorage), `complete()` for Ollama and OpenRouter
+- `lib/assistant-prompt.ts` — system instructions, user-message builder, response parsing
+- `lib/assistant-client.ts` — `askAssistant()`: validation, rate limit, history
 
 ---
 
@@ -264,13 +301,10 @@ vercel
 vercel --prod
 ```
 
-### Adding the environment variable
+### Environment variables
 
-In the Vercel dashboard:
-1. Open your project → **Settings** → **Environment Variables**
-2. Add `OPENAI_API_KEY` with your key value
-3. Select **Production**, **Preview**, and **Development** environments
-4. Redeploy for the variable to take effect
+None are required.  Do not add an AI key to the Vercel project — AI keys belong to
+students and stay in their browser tab.
 
 ### Subsequent deployments
 
@@ -285,11 +319,11 @@ vercel --prod
 ### Vercel configuration
 
 `vercel.json` sets:
-- `functions.app/api/assistant/route.ts.maxDuration: 30` — allows up to 30 s for
-  the OpenAI call
-- `headers` — adds `Cross-Origin-Embedder-Policy: require-corp` and
-  `Cross-Origin-Opener-Policy: same-origin` on all routes, required for
-  `SharedArrayBuffer` (used by v86's WASM threading model)
+- `headers` — long-lived cache headers for `/linux/v1/*` VM assets, plus
+  `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy`
+  on app routes.  No Content-Security-Policy is set; if you add one, its
+  `connect-src` must include `http://localhost:11434 http://127.0.0.1:11434
+  https://openrouter.ai`.
 
 ---
 
@@ -336,19 +370,21 @@ The emulator requires:
 
 ## Privacy Model
 
-- **No tracking.** The application does not use analytics, cookies, or session
-  storage beyond what the browser needs to run the app.
+- **No tracking.** The application does not use analytics or cookies.  The only
+  browser storage used is sessionStorage for the student's AI settings (including
+  an OpenRouter key, if entered), cleared when the tab closes.
 - **In-memory only.** All terminal output, command history, and session state live
   exclusively in JavaScript memory.  Nothing is written to disk, localStorage, or
   IndexedDB.
-- **No server logging of terminal content.** The API route receives only a truncated
-  excerpt of the transcript (max 12 000 characters) and the command history
-  (max 20 entries) strictly for the purpose of generating a hint.
+- **No server involvement in AI requests.** When the student asks for help, a
+  truncated excerpt of the transcript (max 12 000 characters) and the command
+  history (max 20 entries) are sent from the browser to the chosen provider only.
 - **Session ends on page close.** Closing or refreshing the tab destroys the VM and
   all session data permanently.  There is no session persistence.
-- **OpenAI data handling.** Transcript excerpts sent to the API route are forwarded
-  to OpenAI.  Review OpenAI's [data usage policy](https://openai.com/policies/api-data-usage-policies)
-  if deploying in an environment with data residency requirements.
+- **Provider data handling.** With Ollama, requests stay on the student's computer.
+  With OpenRouter, the commands and terminal output sent go to OpenRouter and the
+  model provider; review OpenRouter's privacy settings and policies if that matters
+  for your setting.
 
 ---
 
@@ -356,14 +392,14 @@ The emulator requires:
 
 | Concern | Mitigation |
 |---|---|
-| OpenAI API key exposure | Key is a server-side environment variable; never included in the client bundle |
-| Prompt injection via terminal | The API route validates and size-limits all input before forwarding to OpenAI |
+| AI key exposure | No server key exists. A student's OpenRouter key lives only in that tab's sessionStorage and is sent only to `https://openrouter.ai` |
+| Prompt injection via terminal | The client validates and size-limits all input, and user content goes only in the user-role message, never the system prompt |
 | XSS via terminal output | xterm.js renders output as text, not HTML; `dangerouslySetInnerHTML` is never used |
 | WASM escape | v86 runs in the browser's WASM sandbox; the emulated Linux has no access to the host filesystem or network |
 | Public asset exposure | `public/` files are intentionally public (VM images, BIOS blobs); no secrets are placed there |
 | No one-click code execution | The AI assistant never automatically executes commands; suggestions are display-only |
-| Oversized requests | `validateRequestSize()` rejects bodies over 50 000 bytes before JSON parsing |
-| Rate limiting | No built-in rate limiting in this MVP; add Vercel's Rate Limiting add-on or an `upstash/ratelimit` middleware for production |
+| Oversized requests | `validateRequestSize()` rejects requests over 50 000 bytes before sending |
+| Rate limiting | Client-side: one request per 5 seconds. Provider-side limits (OpenRouter 429) are shown in plain language |
 
 ---
 
@@ -376,7 +412,7 @@ The terminal buffer (`lib/terminal-buffer.ts`) maintains an in-memory rolling wi
 - **Commands:** up to 50 most recent (oldest dropped)
 
 When the user requests an AI hint, the most recent **12 000 characters** of transcript
-and the most recent **20 commands** are sent to the API route.  This window is
+and the most recent **20 commands** are sent to the chosen AI provider.  This window is
 intentionally narrow — it contains the context most relevant to the current moment.
 
 The full transcript can be exported (if the export feature is enabled) as a JSON
@@ -527,19 +563,12 @@ docker run --rm -it -v "$(pwd)/linux-build:/build" \
 
 ---
 
-## How to Change the OpenAI Model
+## How to Change the AI Model
 
-Open `app/api/assistant/route.ts` and update the `MODEL` constant:
-
-```typescript
-const MODEL = 'gpt-4o-mini'; // ← change this
-```
-
-Supported values include `gpt-4o-mini`, `gpt-4o`, `gpt-4-turbo`, and any other
-model available via the OpenAI Responses API at the time of deployment.
-
-The `instructions` and `input` structure passed to `client.responses.create()`
-is model-agnostic and does not need to change when switching models.
+Students change the model in the panel: **AI settings** → **Ollama model** or
+**OpenRouter model**.  To change the defaults for everyone, edit
+`DEFAULT_OLLAMA_MODEL` / `DEFAULT_OPENROUTER_MODEL` in `lib/ai-provider.ts`.
+Use a specific model name; empty names and `openrouter/auto` are rejected.
 
 ---
 
@@ -597,19 +626,25 @@ Run `npm run check:linux`.  If any file is missing, run
 The kernel expects `/sbin/init` to exist in the rootfs.  If the rootfs build failed
 partially, the file may be missing.  Rebuild with `npm run build:linux`.
 
-### The AI assistant returns "OpenAI API key not configured"
+### The AI assistant says "AI help is off"
 
-- Ensure `OPENAI_API_KEY` is set in `.env.local` (local) or in Vercel's environment
-  variable settings (deployed).
-- The variable must **not** have the `NEXT_PUBLIC_` prefix.
-- Restart the dev server (`npm run dev`) after editing `.env.local`.
+Open **AI settings** in the assistant panel and choose **Ollama on my computer** or
+**OpenRouter with my key**.
 
-### The AI assistant returns 500 Internal Server Error
+### The AI assistant cannot reach Ollama
 
-- Check the server logs (`vercel logs <project>` or the terminal running `npm run dev`).
-- A common cause is an invalid or expired API key.
-- Another cause is the OpenAI request timing out; the `maxDuration` in `vercel.json`
-  must be at least 30 seconds.
+- Make sure the Ollama app is running and the model is pulled
+  (`ollama pull qwen3-coder-next:q4_K_M`).
+- Run `launchctl setenv OLLAMA_ORIGINS "<the origin in your address bar>"`, then
+  quit and restart the Ollama app.
+- If Chrome shows a local network access prompt, click **Allow**.
+
+### OpenRouter says the key was not accepted, or you are out of credits
+
+- 401: re-copy the whole key into **OpenRouter API key**, or create a new one.
+- 402: add credits at openrouter.ai, or switch to Ollama.
+- 429: wait a minute and try again.
+- 404: check the **OpenRouter model** name.
 
 ### npm run build:linux fails immediately
 

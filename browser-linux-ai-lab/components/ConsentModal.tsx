@@ -10,7 +10,9 @@ const CONSENT_TEXT = `This disposable Linux lab records commands and terminal ou
 in browser memory during this session.
 
 Recent activity is sent to the AI only when you request help or
-enable automatic hints.
+enable automatic hints, and only to the provider you pick in
+AI settings: Ollama on your computer, or OpenRouter with your
+own key. AI help is off until you choose one.
 
 Do not enter passwords, access tokens, private keys, personal
 information, or sensitive institutional data.

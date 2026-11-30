@@ -10,11 +10,13 @@
  *  - Initialise V86Controller after user consent + terminal ready
  *  - Route v86 serial output → xterm terminal + TerminalBuffer
  *  - Route xterm keyboard input → V86Controller + TerminalBuffer
- *  - Call the /api/assistant route and track interaction history
+ *  - Send assistant requests (via lib/assistant-client) to the student's
+ *    chosen AI provider and track interaction history
  *  - Pass down stable callbacks to all child components
  *
  * Security notes:
- *  - No API key in this file — all AI calls go through /api/assistant
+ *  - No server-held API key — AI calls go from the browser to the
+ *    student's local Ollama or to OpenRouter with the student's own key
  *  - No dangerouslySetInnerHTML anywhere
  *  - No automatic command execution
  */
@@ -38,6 +40,7 @@ import type {
 } from '@/lib/v86-types';
 import type { V86Controller } from '@/lib/v86-controller';
 import { TerminalBuffer } from '@/lib/terminal-buffer';
+import { askAssistant as sendToAssistant } from '@/lib/assistant-client';
 import {
   buildTranscriptExport,
   downloadTranscriptAsJSON,
@@ -396,28 +399,9 @@ export default function LabPage() {
           hintUsage:       hintHistoryRef.current.slice(-20),
         };
 
-        const res = await fetch('/api/assistant', {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify(request),
-        });
-
-        if (!res.ok) {
-          let message = `Request failed (HTTP ${res.status})`;
-          try {
-            const errJson = await res.json();
-            if (typeof errJson.error === 'string') message = errJson.error;
-          } catch {
-            // keep default message
-          }
-          throw new Error(message);
-        }
-
-        const response: AssistantResponse = await res.json();
-
-        if (typeof response.message !== 'string' || !response.message) {
-          throw new Error('Received an invalid response from the assistant.');
-        }
+        // Sent directly from the browser to the provider the student chose
+        // in AI settings (local Ollama or OpenRouter with their own key).
+        const response: AssistantResponse = await sendToAssistant(request);
 
         // Record hint usage for future context
         if (mode === 'hint') {
