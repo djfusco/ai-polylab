@@ -96,7 +96,6 @@ export function sanitiseTranscript(raw: string): string {
     // Carriage returns (keep newlines)
     .replace(/\r/g, '')
     // Non-printable control chars except newline/tab
-    // eslint-disable-next-line no-control-regex
     .replace(/[\x01-\x08\x0b-\x0c\x0e-\x1f\x7f]/g, '')
     // Collapse runs of blank lines to at most two
     .replace(/\n{3,}/g, '\n\n')
